@@ -6,9 +6,10 @@
 #   Sources:      /var/data/curation/<pkg>  or  /var/data/apps/<...>
 #   Destinations: any directory under one of ALLOWED_DEST_ROOTS below
 #
-# Ownership after the move: <user>:<group> (group defaults to datateam),
-# group read-only (no group write), setgid on directories so new files inherit
-# the group, and (when setfacl is available) a default ACL giving the group rX.
+# After the move everything is owned by <user>:<group> (group defaults to
+# datateam), ACLs are removed, directories are set to DIR_MODE and files to
+# FILE_MODE, and setuid/setgid/sticky bits are cleared. The script then
+# verifies nothing is left world-writable.
 #
 # Refuses to run if the destination already exists, so it never overwrites or
 # merges into existing data.
@@ -30,10 +31,12 @@ set -euo pipefail
 # ---------------------------------------------------------------------------
 # Configuration: edit these to match the server.
 # ---------------------------------------------------------------------------
-DATA_ROOT="/mnt/ceph/data/"
+DATA_ROOT="/mnt/ceph/data"
 ALLOWED_SRC_ROOTS=("$DATA_ROOT/curation" "$DATA_ROOT/apps")
 ALLOWED_DEST_ROOTS=("$DATA_ROOT/10.18739" "$DATA_ROOT/10.5063" "$DATA_ROOT/curation" "$DATA_ROOT/tiles")
 DEFAULT_GROUP="datateam"
+DIR_MODE="u=rwx,g=rx,o=rx"   # 755: drwxr-xr-x
+FILE_MODE="u=rw,g=r,o=r"     # 644: -rw-r--r--
 # ---------------------------------------------------------------------------
 
 PROG=$(basename "$0")
@@ -129,17 +132,24 @@ fi
 
 # --- Ownership and permissions ----------------------------------------------
 run chown -R -- "$USER_NAME:$GROUP_NAME" "$DEST"
-run chmod -R g+rX,g-w -- "$DEST"
-run find "$DEST" -type d -exec chmod g+s {} +
 
+# Remove ACLs so the mode bits below are exactly what applies.
 if command -v setfacl >/dev/null 2>&1; then
-  # Default ACL on directories so files created later stay group-readable.
-  run find "$DEST" -type d -exec setfacl -m "d:g:$GROUP_NAME:rX,g:$GROUP_NAME:rX" {} +
+  run setfacl -R -b -- "$DEST"
 else
-  info "setfacl not found; skipping default ACLs"
+  info "setfacl not found; skipping ACL removal"
 fi
 
+# Clear setuid/setgid/sticky explicitly (chmod keeps them on directories
+# otherwise), then set exact modes.
+run find "$DEST" -type d -exec chmod u-s,g-s,-t,"$DIR_MODE" {} +
+run find "$DEST" -type f -exec chmod u-s,g-s,"$FILE_MODE" {} +
+
+# --- Verify -----------------------------------------------------------------
 if [[ $DRY_RUN -eq 0 ]]; then
+  bad=$(find "$DEST" \( -perm -o+w -o -perm -u+s -o -perm -g+s -o -perm -1000 \) -print -quit)
+  [[ -z "$bad" ]] || die "permissions not fixed (world-writable or special bits remain), e.g.: $bad"
+
   logger -t "$PROG" "moved $SRC -> $DEST owner=$USER_NAME:$GROUP_NAME by ${SUDO_USER:-$(id -un)}" 2>/dev/null || true
   info "done"
 fi

@@ -30,9 +30,9 @@ set -euo pipefail
 # ---------------------------------------------------------------------------
 # Configuration: edit these to match the server.
 # ---------------------------------------------------------------------------
-DATA_ROOT="/var/data"
+DATA_ROOT="/mnt/ceph/data/"
 ALLOWED_SRC_ROOTS=("$DATA_ROOT/curation" "$DATA_ROOT/apps")
-ALLOWED_DEST_ROOTS=("$DATA_ROOT/10.18739" "$DATA_ROOT/10.5063" "$DATA_ROOT/curation")
+ALLOWED_DEST_ROOTS=("$DATA_ROOT/10.18739" "$DATA_ROOT/10.5063" "$DATA_ROOT/curation" "$DATA_ROOT/tiles")
 DEFAULT_GROUP="datateam"
 # ---------------------------------------------------------------------------
 
